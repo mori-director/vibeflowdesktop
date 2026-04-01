@@ -11,6 +11,7 @@ interface SidebarProps {
   onRenameMenu: (id: string, newName: string) => void;
   onMoveMenu: (id: string, direction: "up" | "down") => void;
   projectName: string;
+  onOpenSettings: () => void;
 }
 
 const Sidebar: React.FC<SidebarProps> = ({
@@ -22,6 +23,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   onRenameMenu,
   onMoveMenu,
   projectName,
+  onOpenSettings,
 }) => {
   const [newMenuName, setNewMenuName] = useState("");
   const [addingTo, setAddingTo] = useState<string | null>(null);
@@ -218,8 +220,8 @@ const Sidebar: React.FC<SidebarProps> = ({
         })}
       </div>
 
-      {/* Add 1st Depth Button */}
-      <div className="p-4 border-t border-slate-800">
+      {/* Add 1st Depth Button & Settings */}
+      <div className="p-4 border-t border-slate-800 space-y-3">
         <div className="flex gap-2">
           <input 
             type="text"
@@ -242,6 +244,16 @@ const Sidebar: React.FC<SidebarProps> = ({
             <Plus size={16} />
           </button>
         </div>
+        
+        <button 
+          onClick={onOpenSettings}
+          className="w-full flex items-center gap-2.5 p-3 rounded-xl hover:bg-slate-800/50 text-slate-400 hover:text-white transition-all text-xs font-bold border border-transparent hover:border-slate-700/50"
+        >
+          <div className="p-1.5 bg-slate-800 rounded-lg group-hover:bg-slate-700 transition-colors">
+            <Layout size={14} className="text-blue-500" />
+          </div>
+          Gemini API Settings
+        </button>
       </div>
     </div>
   );

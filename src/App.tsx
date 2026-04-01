@@ -42,6 +42,42 @@ export default function App() {
   const [isGeneratingDesc, setIsGeneratingDesc] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Gemini API Key State
+  const [apiKey, setApiKey] = useState("");
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [tempApiKey, setTempApiKey] = useState("");
+
+  // Fetch API Key from Electron on mount
+  React.useEffect(() => {
+    const fetchKey = async () => {
+      if ((window as any).electronAPI) {
+        const result = await (window as any).electronAPI.getApiKey();
+        if (result.success && result.key) {
+          setApiKey(result.key);
+          setTempApiKey(result.key);
+        }
+      }
+    };
+    fetchKey();
+  }, []);
+
+  const handleSaveApiKey = async () => {
+    if ((window as any).electronAPI) {
+      const result = await (window as any).electronAPI.saveApiKey(tempApiKey);
+      if (result.success) {
+        setApiKey(tempApiKey);
+        setIsSettingsOpen(false);
+        showAlert("Gemini API 키가 안전하게 저장되었습니다.", "설정 저장");
+      } else {
+        setError("API 키 저장 중 오류가 발생했습니다: " + result.error);
+      }
+    } else {
+      setApiKey(tempApiKey);
+      setIsSettingsOpen(false);
+      showAlert("브라우저 환경에서는 메모리에만 저장됩니다.", "설정 저장");
+    }
+  };
+
   // Projects & Menus State
   const [projects, setProjects] = useState<Project[]>(() => {
     const saved = localStorage.getItem("flowcraft_projects");
@@ -260,38 +296,51 @@ export default function App() {
       return;
     }
     
-    // 1. Sync current state to project state
-    syncCurrentDataToMenu();
+    // 1. Calculate updated projects state immediately to avoid race conditions
+    const updatedProjects = projects.map(p => {
+      if (p.id !== selectedProjectId) return p;
+      return {
+        ...p,
+        menus: p.menus.map(m => {
+          if (m.id !== activeMenuId) return m;
+          return {
+            ...m,
+            flowData: {
+              ...m.flowData!,
+              nodesTB: layoutDirection === "TB" ? flowNodes : m.flowData?.nodesTB,
+              edgesTB: layoutDirection === "TB" ? flowEdges : m.flowData?.edgesTB,
+              nodesLR: layoutDirection === "LR" ? flowNodes : m.flowData?.nodesLR,
+              edgesLR: layoutDirection === "LR" ? flowEdges : m.flowData?.edgesLR,
+              jsonCodeTB: layoutDirection === "TB" ? jsonCode : m.flowData?.jsonCodeTB,
+              jsonCodeLR: layoutDirection === "LR" ? jsonCode : m.flowData?.jsonCodeLR,
+              layoutDirection: newDir // Update to the new direction
+            }
+          };
+        })
+      };
+    });
 
-    // 2. Switch direction and load new data
-    const project = projects.find(p => p.id === selectedProjectId);
-    const activeMenu = project?.menus.find(m => m.id === activeMenuId);
+    // 2. Update projects state
+    setProjects(updatedProjects);
+
+    // 3. Load data for the new direction from the newly calculated state
+    const targetProject = updatedProjects.find(p => p.id === selectedProjectId);
+    const targetMenu = targetProject?.menus.find(m => m.id === activeMenuId);
     
-    if (activeMenu?.flowData) {
-      const fd = activeMenu.flowData;
+    if (targetMenu?.flowData) {
+      const fd = targetMenu.flowData;
       if (newDir === "TB") {
-        setFlowNodes(fd.nodesTB || fd.nodes);
-        setFlowEdges(fd.edgesTB || fd.edges);
-        setJsonCode(fd.jsonCodeTB || fd.jsonCode);
+        setFlowNodes(fd.nodesTB || fd.nodes || []);
+        setFlowEdges(fd.edgesTB || fd.edges || []);
+        setJsonCode(fd.jsonCodeTB || fd.jsonCode || "");
       } else {
-        setFlowNodes(fd.nodesLR || fd.nodes);
-        setFlowEdges(fd.edgesLR || fd.edges);
-        setJsonCode(fd.jsonCodeLR || fd.jsonCode);
+        setFlowNodes(fd.nodesLR || fd.nodes || []);
+        setFlowEdges(fd.edgesLR || fd.edges || []);
+        setJsonCode(fd.jsonCodeLR || fd.jsonCode || "");
       }
     }
     
     setLayoutDirection(newDir);
-
-    // 3. Update project's primary direction
-    setProjects(prev => prev.map(p => {
-      if (p.id !== selectedProjectId) return p;
-      return {
-        ...p,
-        menus: p.menus.map(m => 
-          m.id === activeMenuId ? { ...m, flowData: { ...m.flowData!, layoutDirection: newDir } } : m
-        )
-      };
-    }));
   };
 
   const handleSelectMenu = (id: string | null) => {
@@ -419,7 +468,7 @@ flowDesc에는 프로세스의 전체 서머리와 단계별 순서를, policy�
 
     try {
       const ai = new GoogleGenAI({
-        apiKey: (import.meta.env.VITE_GEMINI_API_KEY || "").trim(),
+        apiKey: (apiKey || import.meta.env.VITE_GEMINI_API_KEY || "").trim(),
       });
       const response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
@@ -536,7 +585,7 @@ ${referenceContext}
 
     try {
       const ai = new GoogleGenAI({
-        apiKey: (import.meta.env.VITE_GEMINI_API_KEY || "").trim(),
+        apiKey: (apiKey || import.meta.env.VITE_GEMINI_API_KEY || "").trim(),
       });
       const response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
@@ -738,7 +787,7 @@ ${refinePrompt}
 
     try {
       const ai = new GoogleGenAI({
-        apiKey: (import.meta.env.VITE_GEMINI_API_KEY || "").trim(),
+        apiKey: (apiKey || import.meta.env.VITE_GEMINI_API_KEY || "").trim(),
       });
       const response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
@@ -1031,6 +1080,7 @@ ${refinePrompt}
               onDeleteMenu={handleDeleteMenu}
               onRenameMenu={handleRenameMenu}
               onMoveMenu={handleMoveMenu}
+              onOpenSettings={() => setIsSettingsOpen(true)}
             />
             
             <div className="flex-1 flex flex-col p-4 md:p-6 overflow-hidden h-full relative">
@@ -1367,6 +1417,71 @@ ${refinePrompt}
                   확인
                 </button>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Gemini API Settings Modal */}
+      {isSettingsOpen && (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-md p-4 animate-in fade-in duration-300">
+          <div className="bg-white rounded-[2.5rem] shadow-2xl w-full max-w-md overflow-hidden border border-slate-100 flex flex-col animate-in zoom-in-95 duration-300">
+            <div className="p-8 pb-2 flex justify-between items-center">
+              <h3 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-3">
+                <div className="p-2 bg-blue-50 rounded-2xl text-blue-600">
+                  <Settings size={24} />
+                </div>
+                API Settings
+              </h3>
+              <button 
+                onClick={() => setIsSettingsOpen(false)}
+                className="p-2 hover:bg-slate-100 rounded-full transition-colors text-slate-400"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            
+            <div className="p-8 space-y-6">
+              <div>
+                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3 flex items-center gap-2">
+                  <Sparkles size={12} className="text-blue-500" /> Google Gemini API Key
+                </label>
+                <div className="relative">
+                  <input 
+                    type="password" 
+                    value={tempApiKey} 
+                    onChange={(e) => setTempApiKey(e.target.value)}
+                    placeholder="Enter your Gemini API key here..."
+                    className="w-full pl-4 pr-4 py-4 rounded-2xl bg-slate-50 border border-slate-100 focus:bg-white focus:border-blue-500 focus:ring-8 focus:ring-blue-100 outline-none transition-all font-mono text-sm shadow-inner"
+                  />
+                </div>
+                <p className="mt-4 text-[11px] text-slate-500 leading-relaxed font-medium">
+                  API 키는 사용자의 컴퓨터에 <span className="text-blue-600 font-bold">암호화되어 안전하게 저장</span>됩니다.<br/>
+                  키가 없으면 AI 기능을 사용할 수 없습니다.
+                </p>
+              </div>
+              
+              <div className="bg-amber-50 border border-amber-100 rounded-2xl p-4 flex gap-3">
+                <Info size={18} className="text-amber-500 shrink-0 mt-0.5" />
+                <p className="text-[11px] text-amber-800 font-semibold leading-normal">
+                  Google AI Studio에서 API 키를 발급받을 수 있습니다. 
+                  <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="ml-1 text-amber-600 underline hover:text-amber-700">링크 바로가기</a>
+                </p>
+              </div>
+            </div>
+
+            <div className="p-8 bg-slate-50/80 border-t border-slate-100 flex gap-4">
+              <button 
+                onClick={() => setIsSettingsOpen(false)}
+                className="flex-1 py-4 bg-white text-slate-600 rounded-2xl font-black border border-slate-200 hover:bg-slate-100 transition-all text-xs shadow-sm"
+              >
+                Cancel
+              </button>
+              <button 
+                onClick={handleSaveApiKey}
+                className="flex-1 py-4 bg-blue-600 text-white rounded-2xl font-black hover:bg-blue-700 transition-all shadow-xl shadow-blue-200 text-xs active:scale-95"
+              >
+                Save Settings
+              </button>
             </div>
           </div>
         </div>
